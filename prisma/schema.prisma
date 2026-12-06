@@ -1,0 +1,365 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum untuk Role User
+enum Role {
+  ADMIN
+  PENGURUS
+  WALI_SANTRI
+  SANTRI
+}
+
+// Enum untuk Jenis Kelamin
+enum Gender {
+  LAKI_LAKI
+  PEREMPUAN
+}
+
+// Enum untuk Status Santri
+enum StatusSantri {
+  AKTIF
+  LULUS
+  KELUAR
+  CUTI
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String   // Nama Lengkap
+  email     String   @unique // Login via Email
+  username  String   // Custom Display Name (Tidak Unik)
+  password  String?  // Opsional (null jika login via Google)
+  image     String?  // Foto profil dari Google
+  role      Role     @default(WALI_SANTRI)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Auth Fields
+  isVerified      Boolean   @default(false)
+  emailVerified   DateTime?
+  
+  // OTP (One Time Password)
+  otpCode         String?
+  otpExpires      DateTime?
+
+  // Password Reset
+  resetToken      String?
+  resetExpires    DateTime?
+
+  // NextAuth OAuth Relations
+  accounts Account[]
+  sessions Session[]
+
+  // Relasi
+  santri Santri? // Jika user adalah santri (opsional)
+  wali   Wali? // Jika user adalah wali (opsional)
+}
+
+// --- NextAuth Required Models (Google OAuth) ---
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Wali {
+  id        String   @id @default(cuid())
+  nama      String
+  noHp      String
+  alamat    String?
+  pekerjaan String?
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id])
+  santri    Santri[] // Satu wali bisa punya banyak santri (kakak-adik)
+}
+
+model Santri {
+  id           String       @id @default(cuid())
+  nis          String       @unique // Nomor Induk Santri Internal
+  nisn         String?      @unique // Nomor Induk Siswa Nasional
+  nik          String?      @unique // NIK KTP/KK
+  nama         String
+  gender       Gender
+  tempatLahir  String?
+  tanggalLahir DateTime?
+  alamat       String?      @db.Text
+  noHp         String?      // No HP Santri (jika ada)
+  status       StatusSantri @default(AKTIF)
+  fotoUrl      String?
+  
+  // Data Pendidikan
+  sekolahAsal  String?
+  kelas        String?      // Contoh: 7A, 10-IPA, dll
+  tahunMasuk   Int?         @default(2024)
+  kurikulum    String?      // Salafiyah / KMI / Umum
+
+  // Relasi Ke User (Login)
+  userId      String?      @unique
+  user        User?        @relation(fields: [userId], references: [id])
+
+  // Relasi Ke Kamar
+  kamarId String?
+  kamar   Kamar?  @relation(fields: [kamarId], references: [id])
+
+  // Relasi Ke Wali
+  waliId String
+  wali   Wali   @relation(fields: [waliId], references: [id])
+
+  // Relasi Lain
+  tagihan    Tagihan[]
+  hafalan    Hafalan[]
+  perizinan  Perizinan[]
+  pelanggaran Pelanggaran[]
+  prestasi   Prestasi[]
+  tabungan   Tabungan?
+  transaksiTabungan TransaksiTabungan[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Kamar {
+  id        String   @id @default(cuid())
+  nama      String   // Nama Kamar (Contoh: Al-Fatih 1)
+  gedung    String   // Nama Gedung (Contoh: Asrama Putra Lt 1)
+  blok      String?  // Blok A, B, C
+  kapasitas Int      @default(10)
+  gender    Gender   @default(LAKI_LAKI) // Kamar Putra/Putri
+  isActive  Boolean  @default(true)
+  
+  santri    Santri[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// --- KEUANGAN ---
+
+enum JenisTagihan {
+  SPP_SYAHRIAH // Bulanan
+  KOST_MAKAN // Bulanan
+  UANG_GEDUNG
+  SERAGAM
+  KITAB
+  LAINNYA
+}
+
+enum StatusTagihan {
+  BELUM_LUNAS
+  LUNAS
+  CICIL
+}
+
+model Tagihan {
+  id          String        @id @default(cuid())
+  judul       String // Contoh: "SPP Januari 2024"
+  jenis       JenisTagihan
+  jumlah      Float
+  sisaTagihan Float // Untuk fitur cicilan
+  status      StatusTagihan @default(BELUM_LUNAS)
+  jatuhTempo  DateTime?
+  
+  santriId    String
+  santri      Santri        @relation(fields: [santriId], references: [id])
+
+  pembayaran  Pembayaran[]
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+enum MetodePembayaran {
+  CASH
+  TRANSFER_MANUAL
+  PAYMENT_GATEWAY
+  SALDO_TABUNGAN
+}
+
+model Pembayaran {
+  id            String           @id @default(cuid())
+  jumlah        Float
+  metode        MetodePembayaran
+  buktiUrl      String? // Foto bukti transfer
+  status        String // PENDING, SUCCESS, FAILED
+  tanggalBayar  DateTime         @default(now())
+  
+  tagihanId     String
+  tagihan       Tagihan          @relation(fields: [tagihanId], references: [id])
+
+  catatan       String?
+}
+
+// --- TABUNGAN SANTRI ---
+
+model Tabungan {
+  id        String   @id @default(cuid())
+  saldo     Float    @default(0)
+  santriId  String   @unique
+  santri    Santri   @relation(fields: [santriId], references: [id])
+  updatedAt DateTime @updatedAt
+}
+
+enum JenisTransaksiTabungan {
+  DEBIT // Uang Masuk (Topup)
+  KREDIT // Uang Keluar (Jajan)
+}
+
+model TransaksiTabungan {
+  id        String                 @id @default(cuid())
+  jenis     JenisTransaksiTabungan
+  jumlah    Float
+  keterangan String?
+  tanggal   DateTime               @default(now())
+  
+  santriId  String
+  santri    Santri                 @relation(fields: [santriId], references: [id])
+}
+
+// --- AKADEMIK & KESANTRIAN ---
+
+model Hafalan {
+  id        String   @id @default(cuid())
+  jenis     String // Ziyadah (Tambah) atau Murojaah (Ulang)
+  juz       Int?
+  surat     String?
+  ayat      String?
+  predikat  String? // Lancar, Kurang, dll
+  tanggal   DateTime @default(now())
+
+  santriId  String
+  santri    Santri   @relation(fields: [santriId], references: [id])
+}
+
+enum StatusIzin {
+  PENDING
+  DISETUJUI
+  DITOLAK
+  KEMBALI
+}
+
+model Perizinan {
+  id          String     @id @default(cuid())
+  alasan      String
+  tglKeluar   DateTime
+  tglKembali  DateTime
+  status      StatusIzin @default(PENDING)
+  catatan     String? // Catatan pengurus
+
+  santriId    String
+  santri      Santri     @relation(fields: [santriId], references: [id])
+  
+  createdAt   DateTime   @default(now())
+}
+
+model Pelanggaran {
+  id        String   @id @default(cuid())
+  judul     String
+  poin      Int // Poin negatif
+  tanggal   DateTime @default(now())
+  hukuman   String?
+
+  santriId  String
+  santri    Santri   @relation(fields: [santriId], references: [id])
+}
+
+model Prestasi {
+  id        String   @id @default(cuid())
+  judul     String
+  poin      Int // Poin positif
+  tanggal   DateTime @default(now())
+  keterangan String?
+
+  santriId  String
+  santri    Santri   @relation(fields: [santriId], references: [id])
+}
+
+// --- CMS / LANDING PAGE ---
+
+model HeroCarousel {
+  id          String   @id @default(cuid())
+  title       String
+  subtitle    String?
+  imageUrl    String
+  youtubeUrl  String?
+  ctaText     String?
+  ctaLink     String?
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Statistik {
+  id      String @id @default(cuid())
+  label   String // Contoh: "Ustadz/Guru"
+  value   String // Contoh: "50+"
+  icon    String // Nama icon Lucide (string)
+  urutan  Int    @default(0)
+}
+
+model Sambutan {
+  id          String   @id @default(cuid())
+  nama        String
+  jabatan     String
+  konten      String   @db.Text
+  videoUrl    String?
+  fotoUrl     String?
+  isActive    Boolean  @default(true)
+}
+
+model FiturUnggulan {
+  id          String   @id @default(cuid())
+  judul       String
+  deskripsi   String
+  icon        String   // Nama icon Lucide (string)
+  urutan      Int      @default(0)
+}
+
+model Berita {
+  id        String   @id @default(cuid())
+  judul     String
+  slug      String   @unique
+  konten    String   @db.Text
+  excerpt   String
+  kategori  String   // Prestasi, Kegiatan, dll
+  penulis   String
+  fotoUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

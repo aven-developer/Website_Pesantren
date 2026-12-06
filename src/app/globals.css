@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono:
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+:root {
+  /* Theme based on 'Akses Dashboard Wali' Button (Cyan-950 / Cyan-400) */
+  --background: #083344; /* Cyan-950 */
+  --foreground: #22d3ee; /* Cyan-400 */
+
+  --card: #164e63; /* Cyan-900 for cards to standout slightly */
+  --card-foreground: #22d3ee;
+
+  --popover: #083344;
+  --popover-foreground: #22d3ee;
+
+  --primary: #22d3ee; /* Matching the button text color */
+  --primary-foreground: #083344;
+
+  --secondary: #155e75; /* Cyan-800 */
+  --secondary-foreground: #cffafe; /* Cyan-100 */
+
+  --muted: #164e63;
+  --muted-foreground: #67e8f9; /* Cyan-300 */
+
+  --accent: #155e75;
+  --accent-foreground: #22d3ee;
+
+  --destructive: #ef4444;
+  --destructive-foreground: #f8fafc;
+
+  --border: #155e75;
+  --input: #155e75;
+  --ring: #22d3ee;
+
+  --radius: 0.5rem;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom Utilities for the "Cyber" look */
+.text-glow {
+  text-shadow: 0 0 10px hsla(var(--primary), 0.5);
+}
+
+.border-glow {
+  box-shadow: 0 0 10px hsla(var(--primary), 0.3);
+}
+
+.glass {
+  background: rgba(2, 6, 23, 0.7);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(34, 211, 238, 0.1);
+}
