@@ -29,20 +29,27 @@ export async function GET(req: Request) {
       };
     }
 
-    // First ensure all active students have a Tabungan record
-    const activeSantri = await prisma.santri.findMany({
-      where: { status: "AKTIF" },
+    // Ensure active students lacking a Tabungan record get initialized in 1 batch
+    const missingTabunganSantri = await prisma.santri.findMany({
+      where: {
+        status: "AKTIF",
+        tabungan: { is: null },
+        ...(dbUser?.role === "WALI_SANTRI"
+          ? { wali: { userId: dbUser.id } }
+          : dbUser?.role === "SANTRI"
+            ? { userId: dbUser.id }
+            : {}),
+      },
       select: { id: true },
     });
 
-    for (const santri of activeSantri) {
-      await prisma.tabungan.upsert({
-        where: { santriId: santri.id },
-        update: {},
-        create: {
-          santriId: santri.id,
+    if (missingTabunganSantri.length > 0) {
+      await prisma.tabungan.createMany({
+        data: missingTabunganSantri.map((s) => ({
+          santriId: s.id,
           saldo: 0,
-        },
+        })),
+        skipDuplicates: true,
       });
     }
 
@@ -100,37 +107,53 @@ export async function POST(req: Request) {
       );
     }
 
-    // Use transaction to ensure data integrity
+    const amount = parseFloat(jumlah);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json(
+        { error: "Nominal transaksi harus lebih dari 0" },
+        { status: 400 },
+      );
+    }
+
+    // Use atomic updates inside a short transaction to prevent race conditions
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Find or create tabungan
-      const tabungan = await tx.tabungan.upsert({
+      await tx.tabungan.upsert({
         where: { santriId },
         update: {},
         create: { santriId, saldo: 0 },
       });
 
-      // 2. Check balance if KREDIT
-      if (jenis === "KREDIT" && tabungan.saldo < jumlah) {
-        throw new Error("Saldo tidak mencukupi");
+      let updatedTabungan;
+      if (jenis === "KREDIT") {
+        const debitResult = await tx.tabungan.updateMany({
+          where: {
+            santriId,
+            saldo: { gte: amount },
+          },
+          data: {
+            saldo: { decrement: amount },
+          },
+        });
+
+        if (debitResult.count === 0) {
+          throw new Error("Saldo tidak mencukupi");
+        }
+
+        updatedTabungan = await tx.tabungan.findUnique({
+          where: { santriId },
+        });
+      } else {
+        updatedTabungan = await tx.tabungan.update({
+          where: { santriId },
+          data: { saldo: { increment: amount } },
+        });
       }
 
-      // 3. Update balance
-      const newSaldo =
-        jenis === "DEBIT"
-          ? tabungan.saldo + parseFloat(jumlah)
-          : tabungan.saldo - parseFloat(jumlah);
-
-      const updatedTabungan = await tx.tabungan.update({
-        where: { santriId },
-        data: { saldo: newSaldo },
-      });
-
-      // 4. Create transaction log
       const log = await tx.transaksiTabungan.create({
         data: {
           santriId,
           jenis,
-          jumlah: parseFloat(jumlah),
+          jumlah: amount,
           keterangan,
         },
       });

@@ -59,6 +59,8 @@ model User {
   // Relasi
   santri Santri? // Jika user adalah santri (opsional)
   wali   Wali? // Jika user adalah wali (opsional)
+
+  @@index([resetToken])
 }
 
 // --- NextAuth Required Models (Google OAuth) ---
@@ -79,6 +81,7 @@ model Account {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model Session {
@@ -88,6 +91,8 @@ model Session {
   expires      DateTime
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model VerificationToken {
@@ -152,6 +157,11 @@ model Santri {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([kamarId])
+  @@index([waliId])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([status, gender])
 }
 
 model Kamar {
@@ -167,6 +177,8 @@ model Kamar {
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([gender, gedung])
 }
 
 // --- KEUANGAN ---
@@ -202,6 +214,10 @@ model Tagihan {
 
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+
+  @@index([santriId, jenis, judul])
+  @@index([status, jenis, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
 }
 
 enum MetodePembayaran {
@@ -223,6 +239,9 @@ model Pembayaran {
   tagihan       Tagihan          @relation(fields: [tagihanId], references: [id])
 
   catatan       String?
+
+  @@index([tagihanId])
+  @@index([status, tanggalBayar(sort: Desc)])
 }
 
 // --- TABUNGAN SANTRI ---
@@ -249,6 +268,9 @@ model TransaksiTabungan {
   
   santriId  String
   santri    Santri                 @relation(fields: [santriId], references: [id])
+
+  @@index([santriId, tanggal(sort: Desc)])
+  @@index([tanggal(sort: Desc)])
 }
 
 // --- AKADEMIK & KESANTRIAN ---
@@ -264,6 +286,10 @@ model Hafalan {
 
   santriId  String
   santri    Santri   @relation(fields: [santriId], references: [id])
+
+  @@index([santriId, tanggal(sort: Desc)])
+  @@index([jenis, tanggal(sort: Desc)])
+  @@index([tanggal(sort: Desc)])
 }
 
 enum StatusIzin {
@@ -285,6 +311,10 @@ model Perizinan {
   santri      Santri     @relation(fields: [santriId], references: [id])
   
   createdAt   DateTime   @default(now())
+
+  @@index([santriId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
 }
 
 model Pelanggaran {
@@ -296,6 +326,8 @@ model Pelanggaran {
 
   santriId  String
   santri    Santri   @relation(fields: [santriId], references: [id])
+
+  @@index([santriId, tanggal(sort: Desc)])
 }
 
 model Prestasi {
@@ -307,6 +339,8 @@ model Prestasi {
 
   santriId  String
   santri    Santri   @relation(fields: [santriId], references: [id])
+
+  @@index([santriId, tanggal(sort: Desc)])
 }
 
 // --- CMS / LANDING PAGE ---
@@ -323,6 +357,8 @@ model HeroCarousel {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([isActive, order])
 }
 
 model Statistik {
@@ -331,6 +367,8 @@ model Statistik {
   value   String // Contoh: "50+"
   icon    String // Nama icon Lucide (string)
   urutan  Int    @default(0)
+
+  @@index([urutan])
 }
 
 model Sambutan {
@@ -349,6 +387,8 @@ model FiturUnggulan {
   deskripsi   String
   icon        String   // Nama icon Lucide (string)
   urutan      Int      @default(0)
+
+  @@index([urutan])
 }
 
 model Berita {
@@ -362,4 +402,6 @@ model Berita {
   fotoUrl   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([kategori, createdAt(sort: Desc)])
 }

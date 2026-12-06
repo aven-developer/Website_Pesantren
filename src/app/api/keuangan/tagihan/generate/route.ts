@@ -34,6 +34,14 @@ export async function POST(req: Request) {
       );
     }
 
+    const parsedAmount = parseFloat(jumlah);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return NextResponse.json(
+        { error: "Nominal tagihan tidak valid" },
+        { status: 400 },
+      );
+    }
+
     // 1. Get all active students with their parents (Wali) info
     const activeSantri = await prisma.santri.findMany({
       where: { status: "AKTIF" },
@@ -48,55 +56,55 @@ export async function POST(req: Request) {
 
     console.log(`Found ${activeSantri.length} active students.`);
 
-    let count = 0;
-    let skipped = 0;
-    const errors = [];
+    if (activeSantri.length === 0) {
+      return NextResponse.json({
+        message: "Tidak ada santri aktif untuk dibuatkan tagihan.",
+        generated: 0,
+        skipped: 0,
+      });
+    }
 
-    // 2. Process each student
-    for (const s of activeSantri) {
-      try {
-        // Check for existing bill with same title and student
-        const existing = await prisma.tagihan.findFirst({
-          where: {
-            santriId: s.id,
-            judul: judul,
-            jenis: jenis as any,
-          },
+    // 2. Batch-check existing bills in 1 query (eliminates N+1 findFirst)
+    const existingBills = await prisma.tagihan.findMany({
+      where: {
+        santriId: { in: activeSantri.map((s) => s.id) },
+        judul,
+        jenis: jenis as any,
+      },
+      select: { santriId: true },
+    });
+
+    const existingSantriIds = new Set(existingBills.map((b) => b.santriId));
+    const toCreate = activeSantri.filter((s) => !existingSantriIds.has(s.id));
+    const skipped = activeSantri.length - toCreate.length;
+
+    // 3. Batch-insert new bills in 1 query (eliminates N create calls)
+    if (toCreate.length > 0) {
+      await prisma.tagihan.createMany({
+        data: toCreate.map((s) => ({
+          judul,
+          jenis: jenis as any,
+          jumlah: parsedAmount,
+          sisaTagihan: parsedAmount,
+          santriId: s.id,
+        })),
+      });
+
+      // 4. Send WhatsApp notifications outside the DB operation
+      const waPromises = toCreate
+        .filter((s) => s.wali?.noHp)
+        .map((s) => {
+          const waMessage = `Assalamu'alaikum Bpk/Ibu ${s.wali.nama},\n\nTerlampir informasi tagihan baru untuk ananda *${s.nama}*:\n\n*Judul:* ${judul}\n*Jenis:* ${jenis}\n*Total Tagihan:* Rp ${parsedAmount.toLocaleString("id-ID")}\n\nPeriksa secara berkala aplikasi web Pondok Pesantren Zainul Hasan Genggong untuk detail pembayarannya. Terima kasih.\n\nWassalamu'alaikum wr. wb.`;
+          return sendWhatsApp(s.wali.noHp, waMessage);
         });
 
-        if (!existing) {
-          await prisma.tagihan.create({
-            data: {
-              judul,
-              jenis: jenis as any,
-              jumlah: parseFloat(jumlah),
-              sisaTagihan: parseFloat(jumlah),
-              santriId: s.id,
-            },
-          });
-          count++;
-          console.log(`Created bill for ${s.nama}`);
-
-          // Sent WhatsApp Notification
-          if (s.wali?.noHp) {
-            const waMessage = `Assalamu'alaikum Bpk/Ibu ${s.wali.nama},\n\nTerlampir informasi tagihan baru untuk ananda *${s.nama}*:\n\n*Judul:* ${judul}\n*Jenis:* ${jenis}\n*Total Tagihan:* Rp ${parseFloat(jumlah).toLocaleString("id-ID")}\n\nPeriksa secara berkala aplikasi web Pondok Pesantren Zainul Hasan Genggong untuk detail pembayarannya. Terima kasih.\n\nWassalamu'alaikum wr. wb.`;
-            await sendWhatsApp(s.wali.noHp, waMessage);
-          }
-        } else {
-          skipped++;
-          console.log(`Skipped bill for ${s.nama} (duplicate)`);
-        }
-      } catch (err: any) {
-        console.error(`Error creating bill for ${s.nama}:`, err);
-        errors.push(`${s.nama}: ${err.message}`);
-      }
+      await Promise.allSettled(waPromises);
     }
 
     return NextResponse.json({
-      message: `Berhasil generate ${count} tagihan. Melewatkan ${skipped} duplikat.`,
-      generated: count,
+      message: `Berhasil generate ${toCreate.length} tagihan. Melewatkan ${skipped} duplikat.`,
+      generated: toCreate.length,
       skipped,
-      errors: errors.length > 0 ? errors : undefined,
     });
   } catch (error) {
     console.error("GENERATE_TAGIHAN_ERROR", error);

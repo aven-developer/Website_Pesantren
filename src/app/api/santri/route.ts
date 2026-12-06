@@ -16,12 +16,17 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const trimmedSearch = search.trim();
     const santri = await prisma.santri.findMany({
       where: {
-        OR: [
-          { nama: { contains: search, mode: "insensitive" } },
-          { nis: { contains: search, mode: "insensitive" } },
-        ],
+        ...(trimmedSearch
+          ? {
+              OR: [
+                { nama: { contains: trimmedSearch, mode: "insensitive" } },
+                { nis: { contains: trimmedSearch, mode: "insensitive" } },
+              ],
+            }
+          : {}),
         status: status as any,
         gender: gender as any,
       },

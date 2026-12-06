@@ -40,29 +40,46 @@ export async function GET(req: Request) {
       });
     }
 
-    // Leaderboard: summary per student
-    const santriList = await prisma.santri.findMany({
-      where: { status: "AKTIF" },
-      select: {
-        id: true,
-        nama: true,
-        nis: true,
-        pelanggaran: { select: { poin: true } },
-        prestasi: { select: { poin: true } },
-      },
-    });
+    // Leaderboard: aggregate points directly in PostgreSQL instead of loading all rows
+    const [santriList, pelanggaranAgg, prestasiAgg] = await Promise.all([
+      prisma.santri.findMany({
+        where: { status: "AKTIF" },
+        select: {
+          id: true,
+          nama: true,
+          nis: true,
+        },
+      }),
+      prisma.pelanggaran.groupBy({
+        by: ["santriId"],
+        _sum: { poin: true },
+      }),
+      prisma.prestasi.groupBy({
+        by: ["santriId"],
+        _sum: { poin: true },
+      }),
+    ]);
+
+    const pelanggaranMap = new Map(
+      pelanggaranAgg.map((p) => [p.santriId, p._sum.poin ?? 0]),
+    );
+    const prestasiMap = new Map(
+      prestasiAgg.map((p) => [p.santriId, p._sum.poin ?? 0]),
+    );
 
     const leaderboard = santriList
-      .map((s) => ({
-        santriId: s.id,
-        nama: s.nama,
-        nis: s.nis,
-        totalPelanggaran: s.pelanggaran.reduce((sum, p) => sum + p.poin, 0),
-        totalPrestasi: s.prestasi.reduce((sum, p) => sum + p.poin, 0),
-        skorAkhir:
-          s.prestasi.reduce((sum, p) => sum + p.poin, 0) -
-          s.pelanggaran.reduce((sum, p) => sum + p.poin, 0),
-      }))
+      .map((s) => {
+        const totalPelanggaran = pelanggaranMap.get(s.id) ?? 0;
+        const totalPrestasi = prestasiMap.get(s.id) ?? 0;
+        return {
+          santriId: s.id,
+          nama: s.nama,
+          nis: s.nis,
+          totalPelanggaran,
+          totalPrestasi,
+          skorAkhir: totalPrestasi - totalPelanggaran,
+        };
+      })
       .sort((a, b) => b.skorAkhir - a.skorAkhir);
 
     return NextResponse.json(leaderboard);
